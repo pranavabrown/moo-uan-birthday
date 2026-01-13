@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Moo Uan's Birthday Claw Machine</title>
+  <style>
+    :root{
+      --bg:#ffeef6;
+      --panel:#ffffff;
+      --ink:#2b2b2b;
+      --accent:#ff74b6;
+      --accent2:#7bdcff;
+    }
+    body{
+      margin:0;
+      background:var(--bg);
+      color:var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    .wrap{
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 18px 18px 28px;
+      display:grid;
+      grid-template-columns: 840px 1fr;
+      gap:16px;
+      align-items:start;
+    }
+    h1{ margin: 6px 0 10px; font-size:22px; }
+    .card{
+      background: var(--panel);
+      border: 4px solid var(--ink);
+      border-radius: 16px;
+      box-shadow: 0 6px 0 rgba(0,0,0,0.12);
+      padding: 12px;
+    }
+    canvas{
+      display:block;
+      width: 816px;
+      height: 612px;
+      background: #ffd6e7;
+      border-radius: 12px;
+      border: 4px solid var(--ink);
+    }
+    .controls{
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+      margin-top:10px;
+    }
+    button{
+      border: 3px solid var(--ink);
+      background: var(--accent);
+      color:#111;
+      padding:10px 12px;
+      border-radius: 12px;
+      font-weight: 700;
+      cursor:pointer;
+      box-shadow: 0 4px 0 rgba(0,0,0,0.15);
+    }
+    button.secondary{ background: var(--accent2); }
+    button:disabled{ opacity:.55; cursor:not-allowed; }
+    .hint{ font-size: 12px; opacity:.85; margin:10px 0 0; }
+
+    .reveal{
+      margin-top: 12px;
+      display:none;
+      gap:10px;
+    }
+    .reveal img{
+      width: 100%;
+      border: 3px solid var(--ink);
+      border-radius: 12px;
+      background:#fff;
+    }
+    #memoryText{ white-space: pre-line; }
+
+    .progress{
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      margin-top: 10px;
+    }
+    .badge{
+      border:2px solid var(--ink);
+      border-radius:999px;
+      padding:6px 10px;
+      font-size:12px;
+      background:#fff;
+    }
+    .badge.done{ background:#d9ffd9; }
+  
+.pb-footer {
+  text-align: center;
+  margin-top: 18px;
+  padding: 10px 0 4px;
+  font-size: 12px;
+  color: #2b2b2b;
+  opacity: 0.85;
+}
+
+    #errorPanel{
+      display:none;
+      margin-top:10px;
+      padding:10px;
+      border:3px solid var(--ink);
+      border-radius:12px;
+      background:#fff7cc;
+      font-size:12px;
+      line-height:1.35;
+      white-space:pre-wrap;
+    }
+</style>
+
+
+  <script>
+    window.__clawErrors = [];
+    function __pushClawError(msg){
+      try{
+        window.__clawErrors.push(msg);
+        var el = document.getElementById('errorPanel');
+        if(el){ el.textContent = window.__clawErrors.join('\n'); el.style.display = 'block'; }
+      }catch(_){}
+    }
+    window.addEventListener('error', function(e){
+      __pushClawError('JS error: ' + (e.message || 'Unknown') + (e.filename ? ('\n' + e.filename + ':' + e.lineno + ':' + e.colno) : ''));
+    });
+    window.addEventListener('unhandledrejection', function(e){
+      __pushClawError('Unhandled promise rejection: ' + (e.reason && (e.reason.stack || e.reason.message) ? (e.reason.stack || e.reason.message) : String(e.reason)));
+    });
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Moo Uan's Birthday Claw Machine 🐷</h1>
+      <canvas id="game" width="816" height="612"></canvas>
+
+      <div class="controls">
+        <button id="leftBtn" class="secondary">◀ Move</button>
+        <button id="rightBtn" class="secondary">Move ▶</button>
+        <button id="dropBtn">DROP CLAW</button>
+        <button id="resetBtn" class="secondary">Reset</button>
+      </div>
+      <div class="hint">
+        Desktop: use <b>A</b>/<b>D</b> (or ←/→) to move, <b>Space</b> to drop.
+      </div>
+      <div class="hint" id="status"></div>
+      <div id="errorPanel" class="hint" style="display:none;"></div>
+    </div>
+
+    <div class="card">
+      <h1>Prizes</h1>
+      <div id="progress" class="progress"></div>
+      <div id="reveal" class="reveal">
+        <div style="width:100%">
+          <div class="badge" id="prizeName">—</div>
+          <p id="memoryText" style="margin:10px 0 10px; font-size:13px; line-height:1.35;"></p>
+          <img id="memoryImage" alt="memory"/>
+          <button id="playMusicBtn" class="secondary" style="display:none; margin-top:10px;">Play music</button>
+          <audio id="finalMusic" preload="auto" src="assets/happy_birthday_lofi.mp3"></audio>
+
+        </div>
+      </div>
+      <p class="hint">Collect all prizes to unlock the final message.</p>
+    </div>
+  </div>
+
+<script>
+// Surface runtime errors on the page (so you don't need DevTools)
+const errorPanel = document.getElementById('errorPanel');
+function showError(msg){
+  if(!errorPanel) return;
+  errorPanel.style.display = 'block';
+  errorPanel.textContent = msg;
+}
+window.addEventListener('error', (e)=>{
+  const m = (e && e.message) ? e.message : 'Unknown error';
+  showError('Error: ' + m + (e && e.filename ? ('\nFile: ' + e.filename + ':' + e.lineno) : ''));
+});
+window.addEventListener('unhandledrejection', (e)=>{
+  showError('Unhandled Promise rejection:\n' + String(e && e.reason ? e.reason : e));
+});
+
+const prizes = [
+  {
+    id: "iced_coffee",
+    name: "Iced Coffee",
+    sprite: "assets/iced_coffee.png",
+    memoryTitle: "Early Days",
+    memoryText: `You asked me to get Korean army stew, and we clumsily bumped into each other—then we laughed so hard.
+These days I was so into you but trying to be non-chalant, look how awkward I look in the photo trying to put on my "handsome face".. I slowly but surely fell in love with you as I got to see the real you.`,
+    memoryImg: "assets/memory1.png"
+  },
+  {
+    id: "bubble_tea",
+    name: "Bubble Tea",
+    sprite: "assets/bubble_tea.png",
+    memoryTitle: "Proposal",
+    memoryText: `I knew you were the one for me early on but still took time to open up. I had a big idea of wanting to impress you and do things right, silly me.. cake can be eaten anywhere, the location doesn't matter as long as its with you. I was cuffed ever since.`,
+    memoryImg: "assets/memory2.png"
+  },
+  {
+    id: "iced_caramel_macchiato",
+    name: "Iced Caramel Macchiato",
+    sprite: "assets/iced_caramel_macchiato.png",
+    memoryTitle: "Fun Times",
+    memoryText: `The thing I love about you is how fun and competitive you are. I never used to understand arcades and thought it was a waste of money but with you it's fun. If you beat me in car racing, I'll beat you in basketball but at least I'll do my very best to win you another ugly toy so you can feel better hehe. Is Elvis still alive?`,
+    memoryImg: "assets/memory3.png"
+  },
+  {
+    id: "pistachio_jasmine_coconut",
+    name: "Pistachio Jasmine Coconut 🎁",
+    sprite: "assets/pistachio_jasmine_coconut.png",
+    isGiftCard: true,
+    giftTitle: "$100 Jaycar Gift Card 🎁",
+    giftText: `To the smartest and most hardworking inventor I know, get some nice equipment for your projects!
+
+Card Number: 5029 0436 7001 9433 44
+Pin: 0010`,
+    memoryImg: "assets/memory4.png"
+  },
+  {
+    id: "chrysanthemum_tea",
+    name: "Chrysanthemum Tea",
+    sprite: "assets/chrysanthemum_tea.png",
+    memoryTitle: "Uni Grind",
+    memoryText: `After work and uni, thank you for always being my boost of energy and happiness after a long day. There's nothing better to do than go get some dinner with you and chat about our day. You always introduce me to the most interesting foods like corn cheese ice-cream which I couldn't believe would be good. Now i'm trying to get all my friends on it. Lets celebrate some HD's this year and try new foods together.`,
+    memoryImg: "assets/memory5.png"
+  },
+  {
+    id: "jasmine_matcha_tea",
+    name: "Jasmine Matcha Tea",
+    sprite: "assets/jasmine_matcha_tea.png",
+    memoryTitle: "Number One Fan",
+    memoryText: `I am your number one supporter in anything you do. Thank you for always supporting me especially coming back for my DJ show and being the hottest girl in the club. I hope that I can support you more with whatever your goals or passion projects are. GO GO Punch!`,
+    memoryImg: "assets/memory6.png"
+  },
+  {
+    id: "peach_oolong_tea",
+    name: "Peach Oolong Tea 🎁",
+    sprite: "assets/peach_oolong_tea.png",
+    isGiftCard: true,
+    giftTitle: "$100 MECCA Gift Card 💄",
+    giftText: `For my pretty girl, buy another lip tint so you can make me pretty like you.
+
+Card Number: 9036 0141 9827 2619 0192 90
+Pin: 8949`,
+    memoryImg: "assets/memory7.png"
+  },
+  {
+    id: "snow_foam_oriental_jasmine",
+    name: "Snow Foam Oriental Jasmine",
+    sprite: "assets/snow_foam_oriental_jasmine.png",
+    memoryTitle: "1 Year Anniversary",
+    memoryText: `This anniversary couldn't have been better, doing little things like building lego flowers together, relaxing, going for crazy hikes and sliding on my ass down muddy hills whilst pretending it was easy to hike. Thank you for all the adventures, I look forward to many many years full of happiness and love.`,
+    memoryImg: "assets/memory8.png"
+  }
+];
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+const statusEl = document.getElementById("status");
+
+function flushClawErrors(){
+  try{
+    const el = document.getElementById('errorPanel');
+    if(!el) return;
+    if(window.__clawErrors && window.__clawErrors.length){
+      el.textContent = window.__clawErrors.join('\n');
+      el.style.display = 'block';
+    }
+  }catch(_){}
+}
+flushClawErrors();
+
+
+const W = canvas.width, H = canvas.height;
+const BIN_Y   = Math.floor(H * 0.79);
+const CLAW_TOP = Math.floor(H * 0.09);
+const CLAW_MAX_DROP = Math.floor(H * 0.70);
+const PRIZE_SIZE = 92;
+const CLAW_SPEED = 7;
+
+let loadedSprites = {};
+let pool = [];
+let collected = [];
+let finalScheduled = false;
+const FINAL_LETTER_DELAY_MS = 4500;
+let claw = { x: W/2, y: CLAW_TOP, targetY: CLAW_TOP, holding: null, state: "idle" };
+let prizesOnFloor = [];
+
+function loadImage(src){
+  // Never hard-fail the whole game if an image is missing.
+  // If an asset can’t be found, we resolve with null and render a placeholder instead.
+  return new Promise((resolve)=>{
+    const img = new Image();
+    img.onload = ()=> resolve(img);
+    img.onerror = ()=> resolve(null);
+    img.src = src;
+  });
+}
+function clamp(v,a,b){ return Math.max(a, Math.min(b,v)); }
+function rand(a,b){ return a + Math.random()*(b-a); }
+
+function makePlaceholderSprite(label){
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff"; g.fillRect(0,0,c.width,c.height);
+  g.strokeStyle = "#2b2b2b"; g.lineWidth = 10; g.strokeRect(8,8,c.width-16,c.height-16);
+  g.fillStyle = "#2b2b2b";
+  g.font = "bold 28px monospace";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  const words = String(label).replace(/\s+/g,' ').trim().split(' ');
+  const lines = [];
+  for (let i=0;i<words.length;i++){
+    const next = (lines[lines.length-1] ? (lines[lines.length-1] + ' ' + words[i]) : words[i]);
+    if(next.length <= 12){
+      if(lines.length===0) lines.push(words[i]); else lines[lines.length-1]=next;
+    }else{
+      lines.push(words[i]);
+    }
+    if(lines.length>=3) break;
+  }
+  const y0 = c.height/2 - (lines.length-1)*18;
+  lines.forEach((ln,i)=> g.fillText(ln, c.width/2, y0 + i*36));
+  return c;
+}
+
+function setButtons(){
+  document.getElementById("dropBtn").disabled = (claw.state !== "idle") || pool.length === 0;
+}
+function updateProgressUI(){
+  const el = document.getElementById("progress");
+  el.innerHTML = "";
+  prizes.forEach(p=>{
+    const b = document.createElement("div");
+    b.className = "badge" + (collected.includes(p.id) ? " done" : "");
+    b.textContent = collected.includes(p.id) ? `✓ ${p.name}` : p.name;
+    el.appendChild(b);
+  });
+}
+
+function showReveal(prize){
+  document.getElementById("reveal").style.display = "grid";
+  const imgEl = document.getElementById("memoryImage");
+
+  if (prize.isGiftCard) {
+    document.getElementById("prizeName").textContent = prize.giftTitle;
+    document.getElementById("memoryText").textContent = prize.giftText;
+    // Gift cards can also show an image (e.g., a photo/QR) if provided
+    if (prize.memoryImg) {
+      imgEl.style.display = "block";
+      imgEl.onerror = ()=>{
+        const ph = makePlaceholderSprite("GIFT");
+        imgEl.src = ph.toDataURL("image/png");
+      };
+      imgEl.src = prize.memoryImg;
+    } else {
+      imgEl.style.display = "none";
+    }
+  } else {
+    document.getElementById("prizeName").textContent = prize.memoryTitle;
+    document.getElementById("memoryText").textContent = prize.memoryText;
+    imgEl.style.display = "block";
+    imgEl.onerror = ()=>{
+      const ph = makePlaceholderSprite("MEMORY");
+      imgEl.src = ph.toDataURL("image/png");
+    };
+    imgEl.src = prize.memoryImg;
+  }
+}
+function hideReveal(){ document.getElementById("reveal").style.display = "none"; }
+
+function finalMessage(){
+  document.getElementById("reveal").style.display = "grid";
+  document.getElementById("prizeName").textContent = "Final Letter 💌";
+  document.getElementById("memoryText").textContent = `Happy Birthday Dearest Moo Uan, 
+
+I hope you can grab whatever you want to achieve in life just like this claw machine.
+
+Let's keep winning memories together.
+
+I love you!
+
+- PB <3 `;
+  const imgEl = document.getElementById("memoryImage");
+  imgEl.style.display = "block";
+  imgEl.onerror = ()=>{
+    const ph = makePlaceholderSprite("FINAL");
+    imgEl.src = ph.toDataURL("image/png");
+  };
+  imgEl.src = "assets/final_couple.png";
+
+  // Start birthday music when the final letter is shown.
+  const music = document.getElementById("finalMusic");
+  const playBtn = document.getElementById("playMusicBtn");
+  if(music){
+    music.loop = true;
+    music.volume = 0.75;
+    const tryPlay = () => music.play().then(()=>{
+      if(playBtn) playBtn.style.display = "none";
+    }).catch(()=>{
+      // Autoplay may be blocked; show a button to start music.
+      if(playBtn){
+        playBtn.style.display = "inline-block";
+        playBtn.onclick = () => {
+          music.play().then(()=>{ playBtn.style.display="none"; }).catch(()=>{});
+        };
+      }
+    });
+    tryPlay();
+  }
+
+}
+
+function resetGame(){
+  pool = [...prizes];
+  collected = [];
+  finalScheduled = false;
+  claw = { x: W/2, y: CLAW_TOP, targetY: CLAW_TOP, holding: null, state:"idle" };
+  prizesOnFloor = [];
+
+  const leftPad = 85;
+  const rightPad = 150;
+  const span = (W - leftPad - rightPad);
+  const spacing = span / pool.length;
+
+  pool.forEach((p,i)=>{
+    prizesOnFloor.push({
+      prize: p,
+      x: leftPad + i*spacing + rand(-10,10),
+      y: BIN_Y + rand(-6,6),
+      grabbed:false
+    });
+  });
+
+  updateProgressUI();
+  hideReveal();
+  setButtons();
+}
+
+function moveClaw(dx){
+  if(claw.state !== "idle") return;
+  claw.x = clamp(claw.x + dx, 110, W-190);
+}
+
+function dropClaw(){
+  if(claw.state !== "idle" || pool.length === 0) return;
+  hideReveal();
+  claw.state = "dropping";
+  claw.targetY = CLAW_MAX_DROP;
+  setButtons();
+}
+
+function tryGrab(){
+  const zoneW = 50;
+  const zoneX1 = claw.x - zoneW;
+  const zoneX2 = claw.x + zoneW;
+
+  const candidates = prizesOnFloor.filter(o=>!o.grabbed && o.x > zoneX1 && o.x < zoneX2);
+  if(candidates.length === 0) return null;
+  candidates.sort((a,b)=>Math.abs(a.x-claw.x)-Math.abs(b.x-claw.x));
+  const chosen = candidates[0];
+  chosen.grabbed = true;
+  return chosen.prize;
+}
+
+function step(){
+  if(claw.state === "dropping"){
+    claw.y += CLAW_SPEED;
+    if(claw.y >= claw.targetY){
+      claw.y = claw.targetY;
+      claw.holding = tryGrab();
+      claw.state = "raising";
+      claw.targetY = CLAW_TOP;
+    }
+  } else if(claw.state === "raising"){
+    claw.y -= CLAW_SPEED;
+    if(claw.y <= claw.targetY){
+      claw.y = claw.targetY;
+      claw.state = "returning";
+    }
+  } else if(claw.state === "returning"){
+    const chuteX = W - 120;
+    const dir = Math.sign(chuteX - claw.x);
+    claw.x += dir * 6;
+    if(Math.abs(chuteX - claw.x) < 6){
+      claw.x = chuteX;
+      claw.state = "droppingToChute";
+      claw.targetY = Math.floor(H * 0.45);
+    }
+  } else if(claw.state === "droppingToChute"){
+    claw.y += CLAW_SPEED;
+    if(claw.y >= claw.targetY){
+      claw.y = claw.targetY;
+      if(claw.holding){
+        collected.push(claw.holding.id);
+        pool = pool.filter(p=>p.id !== claw.holding.id);
+        showReveal(claw.holding);
+        updateProgressUI();
+      }
+      claw.holding = null;
+      claw.state = "raisingFromChute";
+      claw.targetY = CLAW_TOP;
+    }
+  } else if(claw.state === "raisingFromChute"){
+    claw.y -= CLAW_SPEED;
+    if(claw.y <= claw.targetY){
+      claw.y = claw.targetY;
+      claw.state = "idle";
+      setButtons();      if(collected.length === prizes.length && !finalScheduled){
+        finalScheduled = true;
+        // Give her a moment to read the last memory before the final letter appears.
+        setTimeout(finalMessage, FINAL_LETTER_DELAY_MS);
+      }
+    }
+  }
+
+  render();
+  requestAnimationFrame(step);
+}
+
+function rect(x,y,w,h,fill,stroke){
+  ctx.fillStyle = fill;
+  ctx.fillRect(x,y,w,h);
+  if(stroke){
+    ctx.strokeStyle = stroke;
+    ctx.strokeRect(x,y,w,h);
+  }
+}
+
+function renderBackground(){
+  rect(10,10,W-20,H-20,"#ffe1ee","#2b2b2b");
+  rect(32,40,W-64,Math.floor(H*0.60),"#fff7fb","#2b2b2b");
+  rect(32,Math.floor(H*0.72),W-64,Math.floor(H*0.22),"#ffd1e5","#2b2b2b");
+  rect(W-200,Math.floor(H*0.67),160,Math.floor(H*0.23),"#ffffff","#2b2b2b");
+  rect(W-200,Math.floor(H*0.67),14,Math.floor(H*0.23),"#2b2b2b");
+  rect(32,40,W-64,26,"#ff74b6","#2b2b2b");
+  ctx.fillStyle="#2b2b2b";
+  ctx.font="16px monospace";
+  ctx.fillText("MOO UAN'S CLAW MACHINE", 46, 59);
+
+  ctx.strokeStyle="#2b2b2b";
+  ctx.lineWidth=3;
+  ctx.beginPath();
+  ctx.moveTo(50, 95);
+  ctx.lineTo(W-50,95);
+  ctx.stroke();
+  ctx.lineWidth=1;
+}
+
+function drawPrizeImage(img, x, y, size){
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(img, x - size/2, y - size/2, size, size);
+  ctx.restore();
+  ctx.imageSmoothingEnabled = false;
+}
+
+function renderPrizes(){
+  prizesOnFloor.forEach(o=>{
+    if(o.grabbed) return;
+    const img = loadedSprites[o.prize.id];
+    if(img) drawPrizeImage(img, o.x, o.y, PRIZE_SIZE);
+  });
+}
+
+function renderClaw(){
+  ctx.strokeStyle="#2b2b2b";
+  ctx.lineWidth=4;
+  ctx.beginPath();
+  ctx.moveTo(claw.x, 95);
+  ctx.lineTo(claw.x, claw.y);
+  ctx.stroke();
+  ctx.lineWidth=1;
+
+  rect(claw.x-18,claw.y,36,22,"#ffffff","#2b2b2b");
+  const open = (claw.state === "dropping" || claw.state === "idle" || claw.state === "returning");
+  ctx.strokeStyle="#2b2b2b";
+  ctx.lineWidth=4;
+
+  if(open){
+    ctx.beginPath(); ctx.moveTo(claw.x-10,claw.y+22); ctx.lineTo(claw.x-26,claw.y+44); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(claw.x+10,claw.y+22); ctx.lineTo(claw.x+26,claw.y+44); ctx.stroke();
+  }else{
+    ctx.beginPath(); ctx.moveTo(claw.x-10,claw.y+22); ctx.lineTo(claw.x-4,claw.y+44); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(claw.x+10,claw.y+22); ctx.lineTo(claw.x+4,claw.y+44); ctx.stroke();
+  }
+  ctx.lineWidth=1;
+
+  if(claw.holding){
+    const img = loadedSprites[claw.holding.id];
+    if(img) drawPrizeImage(img, claw.x, claw.y + 80, PRIZE_SIZE);
+  }
+}
+
+function render(){
+  ctx.clearRect(0,0,W,H);
+  renderBackground();
+  renderPrizes();
+  renderClaw();
+}
+
+/* Input */
+document.getElementById("leftBtn").addEventListener("mousedown", ()=>moveClaw(-28));
+document.getElementById("rightBtn").addEventListener("mousedown", ()=>moveClaw(28));
+document.getElementById("dropBtn").addEventListener("click", dropClaw);
+document.getElementById("resetBtn").addEventListener("click", resetGame);
+
+window.addEventListener("keydown", (e)=>{
+  if(e.key === "ArrowLeft" || e.key.toLowerCase() === "a") moveClaw(-28);
+  if(e.key === "ArrowRight" || e.key.toLowerCase() === "d") moveClaw(28);
+  if(e.key === " "){ e.preventDefault(); dropClaw(); }
+});
+
+/* Boot */
+(async function init(){
+  try{
+    statusEl.textContent = "Loading assets…";
+    const missing = [];
+    const loads = prizes.map(async p=>{
+      const img = await loadImage(p.sprite);
+      if(!img){
+        missing.push(p.sprite);
+        loadedSprites[p.id] = makePlaceholderSprite(p.name);
+      }else{
+        loadedSprites[p.id] = img;
+      }
+    });
+    await Promise.all(loads);
+    statusEl.textContent = missing.length ? ("Missing assets: " + missing.join(", ") + ". Game will use placeholders unless you add those files in an /assets folder next to index.html.") : "";
+    resetGame();
+    requestAnimationFrame(step);
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = "Game startup error. Open DevTools Console to see details.";
+    
+  }
+})();
+</script>
+
+<footer class="pb-footer">
+  Made by PB 💗
+</footer>
+</body>
+
+</html>
